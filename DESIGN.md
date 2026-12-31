@@ -31,14 +31,14 @@ The existing Rust implementations need an allocator (checked on 31 December 2026
 1. **The signature base is in the buffer of the caller.** Strict Ed25519 verification and Ed25519 signing read the message as one slice or two times. One buffer is smaller and simpler than two code paths. The caller sets the limit of the memory.
 2. **No asynchronous trait.** An asynchronous signer calls `prepare`, waits for its chip and calls `finish`. This works with each executor.
 3. **The algorithm comes from the key.** The signer does not write `alg`. The verifier refuses an `alg` that is not the algorithm of the key.
-4. **The body check is part of the result type.** `verify` does not give the identity of the signer. Only `check_body`, `check_digest` or the explicit `ignore_body` give it. A body that is not empty and that has no signed digest is refused.
-5. **The `tag` selects the signature.** The verifier examines the signatures whose `tag` is equal to the `tag` of the policy (or that have no `tag`, if the policy has none). It refuses the request if there is not exactly one. Labels have no meaning, as RFC 9421 section 7.2.5 says.
+4. **The body check is part of the result type.** `verify` does not give the identity of the signer. Only `check_body`, `check_digest` or the explicit `ignore_body` give it. A body that is not empty and that has no signed digest is refused. An empty body without a signed digest is accepted, because most `GET` requests have neither. Thus a policy must require `content-digest` if a body is possible. As a second barrier, a covered `content-length` that is not `0` refuses an empty body.
+5. **The `tag` selects the signature.** The verifier examines the signatures whose `tag` is equal to the `tag` of the policy (or that have no `tag`, if the policy has none). It refuses the request if there is not exactly one. Labels have no meaning, as RFC 9421 section 7.2.5 says. One malformed member refuses the request, because two parsers can disagree about the text after it.
 6. **Text that is not canonical is refused.** RFC 9421 section 4.1 requires the serialized value in `Signature-Input`. The library uses the received text and does not serialize it again. Two spaces, a leading zero or a repeated parameter are errors.
 7. **Unknown signature parameters are refused.** They can contain a restriction that the verifier would ignore.
 8. **`created` and `keyid` are mandatory.** Without them, no age check and no key search are possible.
 9. **Both forms of an ECDSA signature are accepted.** Many signers and chips produce a high `s`. Thus the bytes of a signature do not identify a request. A server must remember the pair (`keyid`, `nonce`).
 10. **Field values with a line break are refused.** RFC 9112 section 5.2 permits this for obsolete line folding.
-11. **Fixed limits.** A signature covers at most 32 components. A request has at most 8 signatures. Work is bounded by these limits and by the size of the buffer.
+11. **Fixed limits.** A signature covers at most 32 components. A request has at most 8 signatures. The work is proportional to the length of the header fields and is limited by these numbers.
 12. **The minimum Rust version is 1.87.** `ecdsa` 0.17.1, which `p256` 0.14 uses, needs it.
 
 ## Verification order
@@ -48,7 +48,7 @@ Select the signature, check the parameters and the time, check the required comp
 ## Evidence
 
 - The applicable examples of RFC 9421 appendix B.
-- A comparison in both directions with `httpsig` in `tools/interoperability`.
+- A comparison in both directions with `httpsig` in `tools/interoperability`. It does not compare the normalisation of addresses. The tests of `Target` examine it.
 - A test that changes each signed part and expects a refusal.
 - Fuzz targets in `tools/fuzz`, with the `sfv` parser as a reference.
 - Flash and stack measurements in `tools/measure`.

@@ -2,6 +2,7 @@
 //!
 //! The program makes requests from a fixed seed. For each request and each algorithm, one library signs and the other
 //! one verifies, in the two directions. Then the program changes the request, and the two libraries must refuse it.
+//! The addresses are in normal form, thus this is not a comparison of the normalisation.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

@@ -1,8 +1,9 @@
 //! The part of Structured Fields (RFC 8941) that the signature fields and `Content-Digest` need.
 //!
-//! The parser accepts only the canonical form inside a member of a dictionary. RFC 9421 section 4.1 requires that
-//! `Signature-Input` contains the serialized value, thus another form is an error of the signer. Between the members,
-//! it accepts all the spaces that RFC 8941 permits, because a proxy can combine header fields.
+//! The parser accepts no optional spaces inside a member of a dictionary. RFC 9421 section 4.1 requires that
+//! `Signature-Input` contains the serialized value, thus another form is an error of the signer. It accepts numbers that
+//! are not canonical, for example `007`. The verifier refuses them in the selected signature. Between the members, the
+//! parser accepts all the spaces that RFC 8941 permits, because a proxy can combine header fields.
 
 /// The text does not follow the grammar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

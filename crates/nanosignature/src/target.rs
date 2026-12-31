@@ -79,9 +79,13 @@ impl<'a> Target<'a> {
     /// Uses the parts that a server receives.
     ///
     /// `authority` is the value of the `Host` field, or of `:authority` in HTTP/2. The server must refuse a request that
-    /// has more than one `Host` field. `path_and_query` is the target of the request line, for example
-    /// `/measurements?unit=celsius`. If this target is a complete address, use [`Target::from_uri`]. The targets of
-    /// `CONNECT` and of `OPTIONS *` are not supported.
+    /// has more than one `Host` field, or a `Host` field that is different from `:authority`. An attacker controls this
+    /// value: the server must also refuse an authority that is not one of its own names. If not, a request that was signed
+    /// for another server with the same keys is accepted.
+    ///
+    /// `path_and_query` is the target of the request line, for example `/measurements?unit=celsius`. Give it as it was
+    /// received, before a part of the server decodes it. If it is a complete address, use [`Target::from_uri`]. The
+    /// targets of `CONNECT` and of `OPTIONS *` are not supported.
     ///
     /// `scheme` is the scheme that the client used. A server behind a proxy that terminates TLS must give
     /// [`Scheme::Https`].
