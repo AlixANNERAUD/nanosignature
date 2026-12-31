@@ -10,6 +10,26 @@ A signature proves which key made a request and that nobody changed the covered 
 - **Memory:** one buffer, which the caller gives.
 - **Verification:** strict. Text that has two possible meanings is refused.
 
+## Terms
+
+- A **component** is one part of a request that a signature covers. It is a header field, for example `content-type`, or a derived component, whose name starts with `@`: `@method`, `@target-uri`, `@authority`, `@scheme`, `@path` or `@query`.
+- The **signature base** is the text that the key signs. It has one line for each component.
+- `keyid`, `created`, `expires`, `nonce` and `tag` are parameters of the signature. The signature protects them too.
+
+The library writes the values of three header fields: `Content-Digest`, `Signature-Input` and `Signature`.
+The request of the example below looks like this:
+
+```http
+POST /measurements HTTP/1.1
+Host: example.com
+Content-Type: application/json
+Content-Digest: sha-256=:hBTDGx96/X0KCvEiVZy8z945BqDjpAwUp/H5ONs6v3E=:
+Signature-Input: sig1=("@method" "@target-uri" "content-type" "content-digest");created=1798675200;nonce="b3k2pp5k7z";keyid="sensor-42";tag="measurements"
+Signature: sig1=:(64 bytes in Base64):
+
+{"temperature":21.5}
+```
+
 ## Example
 
 A device signs a request, and a server verifies it.
@@ -62,7 +82,7 @@ let head = verify(
         headers: &headers,
     },
     &Policy {
-        required_components: &["@method", "@target-uri", "content-type"],
+        required_components: &["@method", "@target-uri", "content-type", "content-digest"],
         maximum_age: 60,
         clock_difference: 5,
         tag: Some("measurements"),
@@ -75,26 +95,34 @@ let head = verify(
 // The identity of the signer is available only after the examination of the body.
 let verified = head.check_body(body)?;
 assert_eq!(verified.keyid(), "sensor-42");
-assert_eq!(verified.nonce(), Some("b3k2pp5k7z"));
+
+// The server must now refuse a nonce that it knows, and remember this one.
+let nonce = verified.nonce().ok_or("the request has no nonce")?;
+assert_eq!(nonce, "b3k2pp5k7z");
 # Ok(())
 # }
 ```
 
+The `p256` and `ed25519-dalek` crates load and create the keys. The library exports the two crates.
 If the signer is asynchronous, call `prepare`, sign `Prepared::signature_base` and call `Prepared::finish`.
 
 ## What the application must do
 
-1. **Refuse repeated requests.** The library checks the age of a signature. It does not remember requests. An attacker who records a request can send it again until `Verified::acceptable_until`. The server must remember each pair (`keyid`, `nonce`) until this time, and it must refuse a request that has no nonce.
+1. **Refuse repeated requests.** The library checks the age of a signature. It does not remember requests. An attacker who records a request can send it again until `Verified::acceptable_until`. The server must remember each pair (`keyid`, `nonce`) until this time, and it must refuse a request that has no nonce. The signer must use a different nonce for each request, for example 16 random bytes in Base64.
 2. **Do not use the bytes of the signature for this memory.** An ECDSA signature `(r, s)` has a second valid form `(r, n - s)`. Each person can calculate it without the private key. The library accepts the two forms, because many signers and security chips do not choose one.
-3. **Use only the covered parts of a request.** Put each part that the application reads in `Policy::required_components`. `Verified::covers` tells if the signature covers a component.
-4. **Supply a correct clock.** The signer and the verifier need the time in seconds since 1 January 1970 (UTC).
-5. **Give the address that the client used.** A server behind a proxy must use the scheme and the authority of the client. The server must refuse a request that has more than one `Host` field.
+3. **Require `content-digest` if the request can have a body.** Without a signed digest, an attacker can remove the body, and `SignedHead::check_body` accepts an empty body. It refuses an empty body only if the signature covers a `content-length` that is not `0`.
+4. **Use only the covered parts of a request.** Put each part that the application reads in `Policy::required_components`. `Verified::covers` tells if the signature covers a component.
+5. **Combine all the lines of a header field before you read it.** The signature covers the combination. An attacker can divide `guest, admin` into two lines or combine two lines, and the signature stays valid. An application that reads only the first line then gets a different value.
+6. **Refuse an authority that is not a name of this server.** The attacker controls the `Host` field. If two servers know the same key, a request for the first one is otherwise valid on the second one.
+7. **Give the address that the client used.** A server behind a proxy must use the scheme and the authority of the client. Give the path as it was received, before the server decodes or changes it. Refuse a request that has more than one `Host` field, or a `Host` field that is different from `:authority`.
+8. **Supply a correct clock.** The signer and the verifier need the time in seconds since 1 January 1970 (UTC).
 
 ## Behaviour
 
 - **Algorithm.** It comes from the type of the public key. If the request has an `alg` parameter that is different, the request is refused.
 - **Ed25519.** The verification is strict (`verify_strict` of `ed25519-dalek`). It refuses points of small order.
-- **Several signatures.** The `tag` selects the signature. The request is refused if zero or two signatures have the expected `tag`.
+- **Several signatures.** The `tag` selects the signature. The request is refused if zero or two signatures have the expected `tag`. If the policy has no `tag`, a second signature without a `tag`, for example from a proxy, causes a refusal.
+- **Malformed fields.** An error in one member of `Signature-Input` or `Signature` refuses the request, also if the error is in a signature that is not selected. A proxy that writes such a member thus blocks the request.
 - **Mandatory parameters.** A signature without `created` or `keyid` is refused.
 - **Repeated header fields.** Their values are joined with a comma and a space, as RFC 9421 section 2.1 describes. Spaces and tabs at the ends of a value are removed. A value with a line break is refused.
 - **Addresses.** The scheme and the host are put in lower case, the default port is removed, and an empty path becomes `/`. Percent-encoded characters and `..` segments do not change. The documentation of `Target` gives the complete list.
@@ -102,9 +130,10 @@ If the signer is asynchronous, call `prepare`, sign `Prepared::signature_base` a
 ## Limits
 
 - Requests only. Signed responses are not supported.
-- The components are `@method`, `@target-uri`, `@authority`, `@scheme`, `@path`, `@query` and header fields. `@request-target`, `@query-param` and the component parameters (`sf`, `key`, `bs`, `tr`, `req`) are refused.
+- `@request-target`, `@query-param` and the component parameters (`sf`, `key`, `bs`, `tr`, `req`) are refused.
 - The algorithms RSA, HMAC and ECDSA P-384 are not supported.
 - A signature covers at most 32 components, and a request has at most 8 signatures.
+- The digests in `Content-Digest` cannot have parameters. A request with `sha-256=:...:;a=1` is refused.
 - Text parameters contain printable ASCII characters, without `"` and `\`.
 - The library has no HTTP client, no TLS, no key storage and no enrolment.
 - No independent security audit was made.
@@ -120,9 +149,9 @@ Its effect on the time was not measured.
 | Operation | Flash | Flash, compact | Highest stack |
 | --- | ---: | ---: | ---: |
 | Sign, ECDSA P-256 | 36,680 | 29,868 | 4,780 |
-| Verify, ECDSA P-256 | 40,698 | 33,886 | 7,172 |
+| Verify, ECDSA P-256 | 40,814 | 34,002 | 7,172 |
 | Sign, Ed25519 | 62,300 | 29,656 | 3,836 |
-| Verify, Ed25519 | 61,686 | 29,044 | 8,308 |
+| Verify, Ed25519 | 61,802 | 29,160 | 8,308 |
 | Sign, external security chip | 19,176 | 12,560 | 668 |
 
 `riscv32imc-unknown-none-elf`:
@@ -130,16 +159,17 @@ Its effect on the time was not measured.
 | Operation | Flash | Flash, compact | Highest stack |
 | --- | ---: | ---: | ---: |
 | Sign, ECDSA P-256 | 43,574 | 32,510 | 4,696 |
-| Verify, ECDSA P-256 | 48,836 | 37,786 | 7,032 |
+| Verify, ECDSA P-256 | 48,998 | 37,948 | 7,032 |
 | Sign, Ed25519 | 88,036 | 40,514 | 3,852 |
-| Verify, Ed25519 | 85,462 | 37,942 | 8,412 |
+| Verify, Ed25519 | 85,704 | 38,184 | 8,412 |
 | Sign, external security chip | 24,490 | 13,446 | 764 |
 
 - The library uses no static RAM.
 - Each program handles a request with four covered components and a body of 99 bytes. The numbers include the load of the key and the SHA-256 digest of the body.
 - The numbers do not include the buffer of the caller, which had 1024 bytes.
 - The stack column is for the build without the "compact" option. With this option, the stack increases by at most 172 bytes, and only for the external security chip.
-- The programs ran in an emulator, not on a device. Make sure that the task that verifies has sufficient stack.
+- The programs ran in an emulator, not on a device. The stack is the lowest byte that the program wrote. Bytes that a function reserves and does not write can be missing from the number.
+- Give the task that verifies more stack than the table shows.
 
 To measure again, run this command in `tools/measure`:
 
@@ -152,6 +182,7 @@ uv run --with-requirements requirements.txt measure.py
 The buffer receives the signature base: one line for each covered component, with its name and its value, then a copy of the value of `Signature-Input`.
 For `sign`, it also contains the values of the header fields.
 If the buffer is too small, the functions return `Error::BufferTooSmall`.
+The signature base of the example has 323 bytes, and 1024 bytes are sufficient for each of the two functions.
 
 ## Features
 
@@ -163,13 +194,14 @@ If the buffer is too small, the functions return `Error::BufferTooSmall`.
 Without these features, the library still signs through a `Signer` of the application, but it verifies nothing.
 
 The minimum Rust version is 1.87, because `ecdsa` 0.17.1 needs it.
+With a Rust version before 1.88, use `resolver = "3"` in `Cargo.toml` (the default of edition 2024), or select `sha2` 0.11.0 in the lock file. Newer versions of `sha2` need Rust 1.88.
 
 ## Evidence
 
 - The tests use the examples of RFC 9421 appendix B that apply to requests and to these two algorithms.
-- `tools/interoperability` compares the library with `httpsig` in both directions.
+- `tools/interoperability` compares the library with `httpsig` in both directions. It does not compare the normalisation of addresses.
 - `crates/nanosignature/tests/changes.rs` changes each signed part of a request and expects a refusal.
-- `tools/fuzz` sends hostile input to the parser and compares the accepted text with the `sfv` parser.
+- `tools/fuzz` sends hostile input to the parsers and compares the accepted text with the `sfv` parser.
 
 [DESIGN.md](https://github.com/AlixANNERAUD/nanosignature/blob/main/DESIGN.md) gives the reasons for the decisions.
 

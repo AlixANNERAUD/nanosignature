@@ -12,8 +12,7 @@ The script builds one program for each case and runs it in an emulator. Each run
 - Flash: the sections `.text`, `.rodata` and `.data`.
 - RAM: the sections `.data` and `.bss`, without the stack.
 - Stack: the script fills the stack with a pattern before the start, then finds the lowest byte that changed. Bytes that
-  a function reserves at the lowest end of the stack and does not write are not visible. A comparison with the stack
-  pointer on 31 December 2026 found at most 36 such bytes.
+  a function reserves at the lowest end of the stack and does not write are not visible.
 
 The measured programs load the key, make the digest of the body, and sign or verify. The buffer of the
 caller is static, so it is in the static RAM of all the programs. The difference against the empty program does not
