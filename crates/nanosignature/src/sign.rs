@@ -65,17 +65,19 @@ impl SignatureParameters<'_> {
         } else {
             ")"
         })?;
+
+        // RFC 9421 permits each order. Some verifiers accept only this one, for example `httpsig` 0.0.27.
         write_integer(writer, ";created=", self.created)?;
 
         if let Some(expires) = self.expires {
             write_integer(writer, ";expires=", expires)?;
         }
 
-        write_string(writer, ";keyid=\"", self.keyid)?;
-
         if let Some(nonce) = self.nonce {
             write_string(writer, ";nonce=\"", nonce)?;
         }
+
+        write_string(writer, ";keyid=\"", self.keyid)?;
 
         if let Some(tag) = self.tag {
             write_string(writer, ";tag=\"", tag)?;
