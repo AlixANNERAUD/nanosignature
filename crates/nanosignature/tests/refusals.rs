@@ -520,6 +520,17 @@ fn signature_fields() {
     example.headers[1].1.extend(b", c=:AAAA:");
     assert_eq!(example.verify(), Err(Error::LabelMismatch));
 
+    // The Base64 text of a signature that is not selected must be correct too.
+    for (value, expected) in [
+        (", b=:AAAA:", Ok(())),
+        (", b=:A:", Err(Error::MalformedSignature)),
+    ] {
+        let mut example = valid();
+        example.headers[0].1.extend(b", b=();tag=\"t\"");
+        example.headers[1].1.extend(value.as_bytes());
+        assert_eq!(example.verify(), expected);
+    }
+
     let mut example = valid();
     example.headers.clear();
     assert_eq!(example.verify(), Err(Error::NoSignature));
@@ -694,6 +705,10 @@ fn body() {
         Err(Error::MalformedBodyDigest)
     );
     assert_eq!(covered("sha-256=:X48E:"), Err(Error::MalformedBodyDigest));
+    assert_eq!(
+        covered(&format!("{sha_256}, md5=:A:")),
+        Err(Error::MalformedBodyDigest)
+    );
     assert_eq!(
         covered(&sha_256.replace("=:X", "=:AAAAX")),
         Err(Error::MalformedBodyDigest)

@@ -151,12 +151,21 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    /// Reads Base64 text, and refuses text without its padding.
+    ///
+    /// RFC 8941 section 4.2.7 recommends that a parser accepts it. This parser does not, so that each value has only one
+    /// text.
     pub(crate) fn byte_sequence(&mut self) -> Result<&'a str, Malformed> {
         self.expect(':')?;
         let text = self
             .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='));
         self.expect(':')?;
-        Ok(text)
+
+        if is_padded(text) {
+            Ok(text)
+        } else {
+            Err(Malformed)
+        }
     }
 
     fn number(&mut self) -> Result<Item<'a>, Malformed> {
@@ -269,6 +278,13 @@ pub(crate) fn is_token_character(byte: u8) -> bool {
         )
 }
 
+/// Tells if the text has complete groups of four characters, and `=` only at the end of the last group.
+fn is_padded(text: &str) -> bool {
+    let data = text.trim_end_matches('=');
+    let padding = text.len().saturating_sub(data.len());
+    text.len().is_multiple_of(4) && padding <= 2 && !data.contains('=')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,7 +368,24 @@ mod tests {
             assert_eq!(whole(valid, Cursor::item), Ok(Item::Other), "{valid}");
         }
         for invalid in [
-            ":", ":YQ==", ":Y Q:", ":YQ-_:", "?", "?2", "?01", "@1", "%\"a\"", "(", "\u{e9}",
+            ":",
+            ":YQ==",
+            ":Y Q:",
+            ":YQ-_:",
+            ":YQ:",
+            ":Y:",
+            ":Y===:",
+            ":=:",
+            ":====:",
+            ":YQ==YQ==:",
+            ":=YQ=:",
+            "?",
+            "?2",
+            "?01",
+            "@1",
+            "%\"a\"",
+            "(",
+            "\u{e9}",
         ] {
             assert_eq!(whole(invalid, Cursor::item), Err(Malformed), "{invalid}");
         }
