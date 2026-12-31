@@ -13,26 +13,46 @@ use nanosignature::{
 use sfv::{Dictionary, ListEntry, Parser};
 
 const BODY: &[u8] = b"body";
-/// Digest of `BODY`, in Base64.
-const DIGEST: &str = "sha-256=:Iw2DWNyOiJC0xY3utikS7i8gNXrpKlzIYbmOaP4xrLU=:";
+/// `Content-Digest` of `BODY` and of an empty body.
+const DIGESTS: [&str; 2] = [
+    "sha-256=:Iw2DWNyOiJC0xY3utikS7i8gNXrpKlzIYbmOaP4xrLU=:",
+    "sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:",
+];
 
 #[derive(Arbitrary, Debug)]
 enum Piece<'a> {
-    Digest,
+    Digest(bool),
     Known(u8),
     Any(&'a [u8]),
 }
 
-const PIECES: [&str; 16] = [
-    "sha-256=", "sha-512=", "md5=", ":AAAA:", "::", ":", ",", ", ", "\t", " ", "=", ";a", ";a=1",
-    "sha-256", "?1", "()",
+const PIECES: [&str; 19] = [
+    "sha-256=",
+    "sha-512=",
+    "md5=",
+    ":AAAA:",
+    "::",
+    ":",
+    ",",
+    ", ",
+    "\t",
+    " ",
+    "=",
+    ";a",
+    ";a=1",
+    "sha-256",
+    "?1",
+    "()",
+    "md5=:A:",
+    "md5=:AAAA=:",
+    "md5=:AA==:",
 ];
 
 fn text(pieces: &[Piece<'_>]) -> Vec<u8> {
     let mut text = Vec::new();
     for piece in pieces {
         text.extend(match piece {
-            Piece::Digest => DIGEST.as_bytes(),
+            Piece::Digest(empty) => DIGESTS[usize::from(*empty)].as_bytes(),
             Piece::Known(index) => PIECES[usize::from(*index) % PIECES.len()].as_bytes(),
             Piece::Any(bytes) => bytes,
         });
@@ -40,8 +60,8 @@ fn text(pieces: &[Piece<'_>]) -> Vec<u8> {
     text
 }
 
-/// Tells if `sfv` finds the digest of `BODY` in the lines of the field.
-fn reference(lines: &[Vec<u8>]) -> bool {
+/// Returns the bytes of the member `sha-256` that `sfv` finds in the lines of the field.
+fn reference(lines: &[Vec<u8>]) -> Option<Vec<u8>> {
     // `sfv` does not accept an empty member, but RFC 9110 section 5.6.1.2 lets a receiver ignore an empty line.
     let lines: Vec<&[u8]> = lines
         .iter()
@@ -51,13 +71,10 @@ fn reference(lines: &[Vec<u8>]) -> bool {
     let text = lines.join(&b","[..]);
     let text = text.trim_ascii();
     let dictionary: Dictionary = Parser::new(text).parse().expect("sfv refuses the text");
-    let Some(ListEntry::Item(item)) = dictionary.get("sha-256") else {
-        return false;
-    };
-    item.bare_item
-        .as_byte_sequence()
-        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-        .is_some_and(|bytes| BodyDigest::from_bytes(bytes) == BodyDigest::of(BODY))
+    match dictionary.get("sha-256") {
+        Some(ListEntry::Item(item)) => item.bare_item.as_byte_sequence().map(<[u8]>::to_vec),
+        _ => None,
+    }
 }
 
 fuzz_target!(|lines: Vec<Vec<Piece<'_>>>| {
@@ -115,12 +132,23 @@ fuzz_target!(|lines: Vec<Vec<Piece<'_>>>| {
     )
     .expect("the signature is valid");
 
-    match head.check_body(BODY) {
-        Ok(_) => assert!(reference(&lines)),
-        Err(Error::BodyMismatch) => assert!(!reference(&lines)),
-        Err(error) => assert!(matches!(
-            error,
-            Error::MissingBodyDigest | Error::MalformedBodyDigest
-        )),
+    let result = head.check_body(BODY).map(|_| ());
+
+    // The library read the field, thus `sfv` must find the same digest.
+    if matches!(result, Ok(()) | Err(Error::BodyMismatch)) {
+        let digest: [u8; 32] = reference(&lines)
+            .expect("sfv finds no digest")
+            .try_into()
+            .expect("the digest does not have 32 bytes");
+        assert!(head.check_digest(BodyDigest::from_bytes(digest)).is_ok());
+        assert_eq!(
+            result.is_ok(),
+            BodyDigest::from_bytes(digest) == BodyDigest::of(BODY)
+        );
+    } else {
+        assert!(matches!(
+            result,
+            Err(Error::MissingBodyDigest | Error::MalformedBodyDigest)
+        ));
     }
 });
