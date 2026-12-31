@@ -1,0 +1,16 @@
+[package]
+name = "nanosignature-interoperability"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+bytes = "1.12.1"
+futures = { version = "0.3.34", default-features = false, features = ["executor"] }
+http = "1.5.0"
+http-body-util = "0.1.5"
+httpsig-hyper = "0.0.27"
+nanosignature = { path = "../../crates/nanosignature" }
+
+[workspace]
