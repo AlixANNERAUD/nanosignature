@@ -1,0 +1,70 @@
+[package]
+name = "nanosignature-measure"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[features]
+default = ["ecdsa-p256", "ed25519"]
+ecdsa-p256 = ["nanosignature/ecdsa-p256"]
+ed25519 = ["nanosignature/ed25519"]
+
+[dependencies]
+nanosignature = { path = "../../crates/nanosignature", default-features = false }
+
+# The library and the programs have no test harness, because the targets have no standard library.
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "empty"
+test = false
+bench = false
+
+[[bin]]
+name = "known_stack"
+test = false
+bench = false
+
+[[bin]]
+name = "sign_secure_element"
+test = false
+bench = false
+
+[[bin]]
+name = "sign_ecdsa_p256"
+required-features = ["ecdsa-p256"]
+test = false
+bench = false
+
+[[bin]]
+name = "verify_ecdsa_p256"
+required-features = ["ecdsa-p256"]
+test = false
+bench = false
+
+[[bin]]
+name = "sign_ed25519"
+required-features = ["ed25519"]
+test = false
+bench = false
+
+[[bin]]
+name = "verify_ed25519"
+required-features = ["ed25519"]
+test = false
+bench = false
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+panic = "abort"
+
+[workspace]
