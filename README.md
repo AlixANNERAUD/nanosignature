@@ -123,6 +123,7 @@ If the signer is asynchronous, call `prepare`, sign `Prepared::signature_base` a
 - **Ed25519.** The verification is strict (`verify_strict` of `ed25519-dalek`). It refuses points of small order.
 - **Several signatures.** The `tag` selects the signature. The request is refused if zero or two signatures have the expected `tag`. If the policy has no `tag`, a second signature without a `tag`, for example from a proxy, causes a refusal.
 - **Malformed fields.** An error in one member of `Signature-Input` or `Signature` refuses the request, also if the error is in a signature that is not selected. A proxy that writes such a member thus blocks the request.
+- **Base64.** Text without its `=` padding, or with unused bits that are not zero, is refused in the values that the library uses. RFC 8941 section 4.2.7 recommends that a parser accepts them. In the other members, the library examines only the characters and the padding.
 - **Mandatory parameters.** A signature without `created` or `keyid` is refused.
 - **Repeated header fields.** Their values are joined with a comma and a space, as RFC 9421 section 2.1 describes. Spaces and tabs at the ends of a value are removed. A value with a line break is refused.
 - **Addresses.** The scheme and the host are put in lower case, the default port is removed, and an empty path becomes `/`. Percent-encoded characters and `..` segments do not change. The documentation of `Target` gives the complete list.
@@ -148,21 +149,21 @@ Its effect on the time was not measured.
 
 | Operation | Flash | Flash, compact | Highest stack |
 | --- | ---: | ---: | ---: |
-| Sign, ECDSA P-256 | 36,680 | 29,868 | 4,780 |
-| Verify, ECDSA P-256 | 40,814 | 34,002 | 7,172 |
-| Sign, Ed25519 | 62,300 | 29,656 | 3,836 |
-| Verify, Ed25519 | 61,802 | 29,160 | 8,308 |
-| Sign, external security chip | 19,176 | 12,560 | 668 |
+| Sign, ECDSA P-256 | 36,820 | 30,008 | 4,780 |
+| Verify, ECDSA P-256 | 40,978 | 34,166 | 7,172 |
+| Sign, Ed25519 | 62,440 | 29,796 | 3,836 |
+| Verify, Ed25519 | 61,974 | 29,332 | 8,308 |
+| Sign, external security chip | 19,312 | 12,696 | 668 |
 
 `riscv32imc-unknown-none-elf`:
 
 | Operation | Flash | Flash, compact | Highest stack |
 | --- | ---: | ---: | ---: |
-| Sign, ECDSA P-256 | 43,574 | 32,510 | 4,696 |
-| Verify, ECDSA P-256 | 48,998 | 37,948 | 7,032 |
-| Sign, Ed25519 | 88,036 | 40,514 | 3,852 |
-| Verify, Ed25519 | 85,704 | 38,184 | 8,412 |
-| Sign, external security chip | 24,490 | 13,446 | 764 |
+| Sign, ECDSA P-256 | 43,724 | 32,660 | 4,696 |
+| Verify, ECDSA P-256 | 49,180 | 38,130 | 7,032 |
+| Sign, Ed25519 | 88,186 | 40,664 | 3,852 |
+| Verify, Ed25519 | 85,884 | 38,364 | 8,412 |
+| Sign, external security chip | 24,640 | 13,596 | 764 |
 
 - The library uses no static RAM.
 - Each program handles a request with four covered components and a body of 99 bytes. The numbers include the load of the key and the SHA-256 digest of the body.
