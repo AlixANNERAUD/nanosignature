@@ -33,3 +33,16 @@ workspace = true
 
 [dev-dependencies]
 base64ct = { version = "1.8", features = ["alloc"] }
+
+# These tests need the two algorithms. `features.rs` tests each algorithm alone.
+[[test]]
+name = "changes"
+required-features = ["ecdsa-p256", "ed25519"]
+
+[[test]]
+name = "refusals"
+required-features = ["ecdsa-p256", "ed25519"]
+
+[[test]]
+name = "rfc9421"
+required-features = ["ecdsa-p256", "ed25519"]
