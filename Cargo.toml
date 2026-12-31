@@ -12,14 +12,3 @@ license = "MIT"
 [workspace.lints.rust]
 missing_docs = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
-
-# The input is hostile: each operation that can panic must be visible in a review.
-[workspace.lints.clippy]
-arithmetic_side_effects = "warn"
-expect_used = "warn"
-indexing_slicing = "warn"
-missing_errors_doc = "warn"
-panic = "warn"
-string_slice = "warn"
-unreachable = "warn"
-unwrap_used = "warn"

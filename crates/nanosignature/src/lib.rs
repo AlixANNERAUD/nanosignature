@@ -1,5 +1,16 @@
 #![no_std]
 #![forbid(unsafe_code)]
+// The input is hostile: each operation that can panic must be visible in a review.
+#![warn(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::missing_errors_doc,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(all(feature = "ecdsa-p256", feature = "ed25519"), doc = include_str!("../README.md"))]
 #![cfg_attr(

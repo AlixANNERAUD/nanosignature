@@ -514,6 +514,11 @@ fn signature_fields() {
         Err(Error::MalformedSignatureInput)
     );
     assert_eq!(input(String::new()), Err(Error::LabelMismatch));
+    // The two fields have the same number of labels, but one label is different.
+    let mut example = valid();
+    example.headers[0].1.extend(b", b=();tag=\"t\"");
+    example.headers[1].1.extend(b", c=:AAAA:");
+    assert_eq!(example.verify(), Err(Error::LabelMismatch));
 
     let mut example = valid();
     example.headers.clear();
@@ -563,7 +568,36 @@ fn tags_select_the_signature() {
 }
 
 #[test]
+fn each_required_component_is_necessary() {
+    let example = Example::new(
+        "\"@method\": GET\n\"x\": 1\n",
+        &format!("(\"@method\" \"x\");created={NOW};{KEY}"),
+    )
+    .header("x", "1")
+    .header("y", "1");
+    let verify = |required_components| {
+        let policy = Policy {
+            required_components,
+            ..POLICY
+        };
+        example.verify_with(&policy, NOW)
+    };
+
+    assert_eq!(verify(&[]), Ok(()));
+    assert_eq!(verify(&["x", "@method"]), Ok(()));
+    assert_eq!(verify(&["@method", "y"]), Err(Error::MissingComponent));
+    assert_eq!(verify(&["y", "@method"]), Err(Error::MissingComponent));
+    assert_eq!(
+        verify(&["@method", "x", "@path"]),
+        Err(Error::MissingComponent)
+    );
+    assert_eq!(verify(&["X"]), Err(Error::MissingComponent));
+}
+
+#[test]
 fn number_of_signatures() {
+    assert_eq!((MAXIMUM_SIGNATURES, MAXIMUM_COMPONENTS), (8, 32));
+
     for (others, expected) in [
         (MAXIMUM_SIGNATURES - 1, Ok(())),
         (MAXIMUM_SIGNATURES, Err(Error::TooManySignatures)),
