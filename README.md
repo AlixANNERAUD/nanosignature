@@ -111,7 +111,7 @@ If the signer is asynchronous, call `prepare`, sign `Prepared::signature_base` a
 
 ## Memory and flash
 
-The numbers are bytes that a program adds to an empty program, measured on 31 December 2026 with rustc 1.100.0, `opt-level = "z"`, `lto = "fat"` and `codegen-units = 1`.
+The numbers are bytes that a program adds to an empty program, measured on 31 December 2026 with rustc 1.100.0, `sha2` 0.11.3, `opt-level = "z"`, `lto = "fat"` and `codegen-units = 1`.
 "Compact" is the flash with `RUSTFLAGS='--cfg sha2_backend_soft="compact"'`, which selects a smaller SHA-2 implementation of the `sha2` crate.
 Its effect on the time was not measured.
 
@@ -119,26 +119,26 @@ Its effect on the time was not measured.
 
 | Operation | Flash | Flash, compact | Highest stack |
 | --- | ---: | ---: | ---: |
-| Sign, ECDSA P-256 | 36,632 | 29,920 | 4,780 |
-| Verify, ECDSA P-256 | 40,650 | 33,942 | 7,172 |
-| Sign, Ed25519 | 62,376 | 29,952 | 3,764 |
-| Verify, Ed25519 | 61,710 | 29,286 | 8,308 |
-| Sign, external security chip | 19,120 | 12,412 | 732 |
+| Sign, ECDSA P-256 | 36,680 | 29,868 | 4,780 |
+| Verify, ECDSA P-256 | 40,698 | 33,886 | 7,172 |
+| Sign, Ed25519 | 62,300 | 29,656 | 3,836 |
+| Verify, Ed25519 | 61,686 | 29,044 | 8,308 |
+| Sign, external security chip | 19,176 | 12,560 | 668 |
 
 `riscv32imc-unknown-none-elf`:
 
 | Operation | Flash | Flash, compact | Highest stack |
 | --- | ---: | ---: | ---: |
-| Sign, ECDSA P-256 | 43,156 | 32,556 | 4,696 |
-| Verify, ECDSA P-256 | 48,418 | 37,818 | 7,032 |
-| Sign, Ed25519 | 86,242 | 40,864 | 3,788 |
-| Verify, Ed25519 | 83,592 | 38,214 | 8,412 |
-| Sign, external security chip | 24,086 | 13,486 | 712 |
+| Sign, ECDSA P-256 | 43,574 | 32,510 | 4,696 |
+| Verify, ECDSA P-256 | 48,836 | 37,786 | 7,032 |
+| Sign, Ed25519 | 88,036 | 40,514 | 3,852 |
+| Verify, Ed25519 | 85,462 | 37,942 | 8,412 |
+| Sign, external security chip | 24,490 | 13,446 | 764 |
 
 - The library uses no static RAM.
 - Each program handles a request with four covered components and a body of 99 bytes. The numbers include the load of the key and the SHA-256 digest of the body.
 - The numbers do not include the buffer of the caller, which had 1024 bytes.
-- The stack column is for the build without the "compact" option. With this option, the stack changes by 16 bytes or less.
+- The stack column is for the build without the "compact" option. With this option, the stack increases by at most 172 bytes, and only for the external security chip.
 - The programs ran in an emulator, not on a device. Make sure that the task that verifies has sufficient stack.
 
 To measure again, run this command in `tools/measure`:
