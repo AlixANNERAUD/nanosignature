@@ -15,6 +15,7 @@ mod request;
 mod sign;
 mod structured;
 mod target;
+mod verify;
 mod writer;
 
 pub use base::MAXIMUM_COMPONENTS;
@@ -28,3 +29,4 @@ pub use p256;
 pub use request::Request;
 pub use sign::{Prepared, SignatureParameters, SignedHeaders, prepare, sign};
 pub use target::{Scheme, Target};
+pub use verify::{MAXIMUM_SIGNATURES, Policy, SignedHead, Verified, verify};
