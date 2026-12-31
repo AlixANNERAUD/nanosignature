@@ -1,0 +1,246 @@
+name: Check
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - name: Library
+        run: cargo fmt --all -- --check
+
+      - name: Interoperability
+        run: cargo fmt --manifest-path tools/interoperability/Cargo.toml -- --check
+
+      - name: Fuzz Targets
+        run: cargo fmt --manifest-path tools/fuzz/Cargo.toml -- --check
+
+      - name: Measurements
+        run: cargo fmt --manifest-path tools/measure/Cargo.toml -- --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      # The job builds several workspaces. The objects mode caches all of them.
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          cache-key-suffix: clippy
+          github-cache-mode: objects
+
+      - name: Default Features
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: No default Features
+        run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+
+      - name: Only ecdsa-p256
+        run: cargo clippy --workspace --all-targets --no-default-features --features ecdsa-p256 -- -D warnings
+
+      - name: Only ed25519
+        run: cargo clippy --workspace --all-targets --no-default-features --features ed25519 -- -D warnings
+
+      - name: Interoperability
+        run: cargo clippy --manifest-path tools/interoperability/Cargo.toml --all-targets -- -D warnings
+
+      - name: Fuzz Targets
+        run: cargo clippy --manifest-path tools/fuzz/Cargo.toml --all-targets -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          cache-key-suffix: test
+
+      # Without a target selection, Cargo also runs the documentation tests.
+      # The README is the crate documentation, so its example is compiled here.
+      - name: Default Features
+        run: cargo test --workspace
+
+      - name: No default Features
+        run: cargo test --workspace --no-default-features
+
+      - name: Only ecdsa-p256
+        run: cargo test --workspace --no-default-features --features ecdsa-p256
+
+      - name: Only ed25519
+        run: cargo test --workspace --no-default-features --features ed25519
+
+      - name: Documentation
+        run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  msrv:
+    runs-on: ubuntu-latest
+    env:
+      MISE_ENV: msrv
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          cache-key-suffix: msrv
+
+      - name: Build
+        run: cargo build --workspace
+
+      - name: Test
+        run: cargo test --workspace
+
+  embedded:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - thumbv6m-none-eabi
+          - thumbv7em-none-eabihf
+          - riscv32imc-unknown-none-elf
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          cache-key-suffix: ${{ matrix.target }}
+
+      - name: Default Features
+        run: cargo build --workspace --target ${{ matrix.target }}
+
+      - name: No default Features
+        run: cargo build --workspace --target ${{ matrix.target }} --no-default-features
+
+      - name: Only ecdsa-p256
+        run: cargo build --workspace --target ${{ matrix.target }} --no-default-features --features ecdsa-p256
+
+      - name: Only ed25519
+        run: cargo build --workspace --target ${{ matrix.target }} --no-default-features --features ed25519
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MISE_ENV: fuzz
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/fuzz
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        run: cargo fuzz build --fuzz-dir tools/fuzz
+
+      - name: Run each Target for 60 Seconds
+        run: |
+          for target in verify round_trip target; do
+            echo "::group::$target"
+            cargo fuzz run "$target" --fuzz-dir tools/fuzz -- -max_total_time=60 -rss_limit_mb=1024 -dict=tools/fuzz/dictionary.txt
+            echo "::endgroup::"
+          done
+
+      - name: Keep the Inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts
+          path: tools/fuzz/artifacts
+          if-no-files-found: ignore
+
+  interoperability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          cache-key-suffix: interoperability
+          github-cache-mode: objects
+
+      - name: Compare with httpsig
+        run: cargo run --release --manifest-path tools/interoperability/Cargo.toml
+
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          cache-key-suffix: measure
+          github-cache-mode: objects
+
+      # The programs do not build for the host, thus the `clippy` job cannot examine them.
+      - name: Clippy
+        working-directory: tools/measure
+        run: |
+          cargo clippy --target thumbv7em-none-eabihf -- -D warnings
+          cargo clippy --target riscv32imc-unknown-none-elf -- -D warnings
+
+      - name: Measure Flash and Stack
+        working-directory: tools/measure
+        run: uv run --with-requirements requirements.txt measure.py --check
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          cache-key-suffix: package
+
+      - name: Package
+        run: cargo package --workspace
+
+  ci:
+    needs: [format, clippy, test, msrv, embedded, fuzz, interoperability, measure, package]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every needed Job to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | python3 -c "
+          import json, sys
+          results = {name: job['result'] for name, job in json.load(sys.stdin).items()}
+          print(results)
+          sys.exit(any(result != 'success' for result in results.values()))
+          "
