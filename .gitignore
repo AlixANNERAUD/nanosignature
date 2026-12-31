@@ -1,0 +1,6 @@
+/target
+/tools/*/target
+/tools/fuzz/artifacts
+/tools/fuzz/corpus
+/tools/fuzz/coverage
+/tools/measure/.venv
