@@ -12,7 +12,7 @@ cargo-fuzz = true
 arbitrary = { version = "1.4", features = ["derive"] }
 libfuzzer-sys = "0.4"
 nanosignature = { path = "../../crates/nanosignature" }
-sfv = "0.16.1"
+sfv = "0.17.0"
 
 [[bin]]
 name = "verify"
