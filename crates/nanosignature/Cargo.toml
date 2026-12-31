@@ -6,6 +6,16 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "Sign and verify HTTP requests on microcontrollers: RFC 9421 and Content-Digest, no_std, without allocation"
+documentation = "https://docs.rs/nanosignature"
+readme = "README.md"
+keywords = ["http-signature", "rfc9421", "no-std", "embedded", "ed25519"]
+categories = ["cryptography", "embedded", "no-std::no-alloc", "web-programming"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+targets = ["thumbv7em-none-eabihf"]
 
 [features]
 default = ["ecdsa-p256", "ed25519"]
