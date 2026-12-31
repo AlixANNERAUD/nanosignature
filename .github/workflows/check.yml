@@ -162,7 +162,7 @@ jobs:
 
       - name: Run each Target for 60 Seconds
         run: |
-          for target in verify round_trip target; do
+          for target in verify digest round_trip target; do
             echo "::group::$target"
             cargo fuzz run "$target" --fuzz-dir tools/fuzz -- -max_total_time=60 -rss_limit_mb=1024 -dict=tools/fuzz/dictionary.txt
             echo "::endgroup::"
