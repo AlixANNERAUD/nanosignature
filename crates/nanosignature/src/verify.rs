@@ -16,9 +16,11 @@ pub const MAXIMUM_SIGNATURES: usize = 8;
 pub struct Policy<'a> {
     /// Names of the components that the signature must cover, in lower case. It can cover more components.
     ///
-    /// Trust only the parts of a request that the signature covers. A good list for an interface with a body is
-    /// `@method`, `@target-uri`, `content-type` and `content-digest`. A request without a body does not need
-    /// `content-digest`, because [`SignedHead::check_body`] refuses a body that has no signed digest.
+    /// Trust only the parts of a request that the signature covers. A good list for a request with a body is `@method`,
+    /// `@target-uri`, `content-type` and `content-digest`.
+    ///
+    /// Always require `content-digest` if the request can have a body. Without a signed digest, the library cannot know
+    /// that an attacker removed the body.
     pub required_components: &'a [&'a str],
     /// Largest age of a signature, in seconds.
     pub maximum_age: u64,
@@ -37,7 +39,34 @@ pub struct Policy<'a> {
 #[must_use = "the signature is valid, but the body is not examined"]
 pub struct SignedHead<'a> {
     verified: Verified<'a>,
-    body_digest: Result<BodyDigest, Error>,
+    body: SignedBody,
+}
+
+/// What the signature tells about the body.
+#[derive(Clone, Copy, Debug)]
+enum SignedBody {
+    /// The signature covers this digest.
+    Digest(BodyDigest),
+    /// The signature does not cover a digest, and nothing in the covered parts shows that there is a body.
+    Unknown,
+    /// No body is acceptable.
+    Refused(Error),
+}
+
+impl SignedBody {
+    fn read(request: &Request<'_>, components: Components<'_>) -> Self {
+        if components.contains("content-digest") {
+            digest::read(request).map_or_else(Self::Refused, Self::Digest)
+        } else if components.contains("content-length")
+            && request
+                .field_lines("content-length")
+                .any(|length| length != b"0")
+        {
+            Self::Refused(Error::BodyNotSigned)
+        } else {
+            Self::Unknown
+        }
+    }
 }
 
 impl<'a> SignedHead<'a> {
@@ -45,10 +74,14 @@ impl<'a> SignedHead<'a> {
     ///
     /// Give an empty slice if the request has no body.
     ///
+    /// If the signature does not cover `content-digest`, only an empty body is accepted. This does not prove that the
+    /// signer sent an empty body: see [`Policy::required_components`].
+    ///
     /// # Errors
     ///
     /// - [`Error::BodyMismatch`] if the body is not the one that the digest describes.
-    /// - [`Error::BodyNotSigned`] if there is a body and the signature does not cover `content-digest`.
+    /// - [`Error::BodyNotSigned`] if the signature does not cover `content-digest`, and there is a body or the signature
+    ///   covers a `content-length` that is not `0`.
     /// - [`Error::MissingBodyDigest`] or [`Error::MalformedBodyDigest`] if the signed `Content-Digest` field does not
     ///   contain a correct SHA-256 digest.
     pub fn check_body(self, body: &[u8]) -> Result<Verified<'a>, Error> {
@@ -64,12 +97,13 @@ impl<'a> SignedHead<'a> {
     ///
     /// The same errors as [`SignedHead::check_body`].
     pub fn check_digest(self, received: BodyDigest) -> Result<Verified<'a>, Error> {
-        match self.body_digest {
-            Ok(expected) if expected == received => Ok(self.verified),
-            Ok(_) => Err(Error::BodyMismatch),
-            // An empty body needs no protection: a person who adds a body changes its digest.
-            Err(Error::BodyNotSigned) if received == BodyDigest::of(&[]) => Ok(self.verified),
-            Err(error) => Err(error),
+        match self.body {
+            SignedBody::Digest(expected) if expected == received => Ok(self.verified),
+            SignedBody::Digest(_) => Err(Error::BodyMismatch),
+            // Many requests have no body and no digest, for example with the method `GET`.
+            SignedBody::Unknown if received == BodyDigest::of(&[]) => Ok(self.verified),
+            SignedBody::Unknown => Err(Error::BodyNotSigned),
+            SignedBody::Refused(error) => Err(error),
         }
     }
 
@@ -87,6 +121,10 @@ impl<'a> SignedHead<'a> {
 /// [`Verified::acceptable_until`]. To refuse it, the server must remember each pair ([`keyid`](Self::keyid),
 /// [`nonce`](Self::nonce)) until this time and refuse a request that has no nonce. Do not remember the bytes of the
 /// signature instead: an attacker can change the bytes of an ECDSA signature, and the signature stays valid.
+///
+/// The signature covers the combination of all the lines of a header field, with a comma and a space between them. An
+/// attacker can divide one line at such a comma, or combine two lines, and the signature stays valid. Thus an application
+/// that reads a covered field must combine all its lines first. It must not read only the first or the last one.
 #[derive(Clone, Copy, Debug)]
 pub struct Verified<'a> {
     components: Components<'a>,
@@ -140,7 +178,7 @@ impl<'a> Verified<'a> {
 /// two header fields must be correct as a whole. If two signatures have the expected `tag`, it refuses the request.
 ///
 /// The result is not the end of the verification: compare the body with [`SignedHead::check_body`], then use the nonce
-/// to refuse a repeated request.
+/// to refuse a repeated request. Do not use only `verify(...).is_ok()`: it accepts a request with a changed body.
 ///
 /// # Errors
 ///
@@ -193,11 +231,7 @@ pub fn verify<'a>(
             expires: parameters.expires,
             acceptable_until,
         },
-        body_digest: if components.contains("content-digest") {
-            digest::read(request)
-        } else {
-            Err(Error::BodyNotSigned)
-        },
+        body: SignedBody::read(request, components),
     })
 }
 

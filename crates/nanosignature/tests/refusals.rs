@@ -723,6 +723,35 @@ fn body() {
     assert_eq!(check(&valid(), b""), Ok(()));
 }
 
+/// A person who removes the body must not get a different accepted request, if the signature shows that there was a body.
+#[test]
+fn removed_body() {
+    let check = |covered: &str, received: Option<&str>, body: &[u8]| {
+        let mut example = Example::new(
+            &format!("\"@method\": GET\n\"content-length\": {covered}\n"),
+            &format!("(\"@method\" \"content-length\");created={NOW};{KEY}"),
+        );
+        for line in received.unwrap_or(covered).split(", ") {
+            example = example.header("Content-Length", line);
+        }
+        example.head(&POLICY, NOW, |head| head.check_body(body).map(|_| ()))
+    };
+
+    assert_eq!(check("18", None, b""), Ok(Err(Error::BodyNotSigned)));
+    assert_eq!(check("0, 18", None, b""), Ok(Err(Error::BodyNotSigned)));
+    assert_eq!(check("00", None, b""), Ok(Err(Error::BodyNotSigned)));
+    assert_eq!(check("0", None, b""), Ok(Ok(())));
+    assert_eq!(check("0", None, b"a"), Ok(Err(Error::BodyNotSigned)));
+    assert_eq!(check("18", Some("0"), b""), Err(Error::InvalidSignature));
+
+    // A length that the signature does not cover proves nothing.
+    let example = valid().header("Content-Length", "18");
+    assert_eq!(
+        example.head(&POLICY, NOW, |head| head.check_body(b"").map(|_| ())),
+        Ok(Ok(()))
+    );
+}
+
 fn verify_signature(
     key: PublicKey,
     algorithm: &str,

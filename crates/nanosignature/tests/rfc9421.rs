@@ -379,7 +379,8 @@ fn appendix_b_2_6_ed25519() {
     let head = verify_at(&request, 1618884473, &components).unwrap();
     assert_eq!(head.ignore_body().keyid(), ED25519_KEY_NAME);
     assert_eq!(head.check_body(BODY).unwrap_err(), Error::BodyNotSigned);
-    assert!(head.check_body(b"").is_ok());
+    // The signature covers `content-length: 18`, thus the body is not empty.
+    assert_eq!(head.check_body(b"").unwrap_err(), Error::BodyNotSigned);
 }
 
 #[test]

@@ -64,7 +64,7 @@ pub enum Error {
     AlgorithmMismatch,
     /// The signature is not valid for this request and this key.
     InvalidSignature,
-    /// The request has a body, but the signature does not cover `content-digest`.
+    /// The request has a body, or had one when it was signed, but the signature does not cover `content-digest`.
     BodyNotSigned,
     /// The signed `Content-Digest` field is not valid.
     MalformedBodyDigest,

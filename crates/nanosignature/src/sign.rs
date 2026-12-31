@@ -270,8 +270,8 @@ pub fn prepare<'b>(
 /// Signs a request.
 ///
 /// `body_digest` is the digest of the body. The library then writes the value of `Content-Digest`, and `components` must
-/// contain `content-digest`. If the request has a body, always give its digest: a signature without it does not protect
-/// the body, and [`verify`](crate::verify) refuses such a request.
+/// contain `content-digest`. If the request has a body, always give its digest. A signature without it does not protect
+/// the body: an attacker can change or remove it.
 ///
 /// `buffer` receives the header field values and, during the operation, the signature base. The signature base has one
 /// line for each covered component, with its name and its value, and a copy of the value of `Signature-Input`.
